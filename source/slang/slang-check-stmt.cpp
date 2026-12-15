@@ -32,6 +32,17 @@ public:
 private:
     OuterStmtInfo m_outerStmt;
 };
+
+// True when the `case`/`default` statement being checked sits directly in the
+// body of `switchStmt` (and not inside some other statement nested in that
+// body). `visitBlockStmt` pushes the block it checks, so the immediately
+// enclosing statement of a directly nested label is the switch body block
+// itself; the `switch` itself stands in when the body is not a block.
+bool isDirectlyInSwitchBody(SemanticsContext::OuterStmtInfo* outerStmts, SwitchStmt* switchStmt)
+{
+    Stmt* immediateOuter = outerStmts->stmt;
+    return immediateOuter == switchStmt->body || immediateOuter == switchStmt;
+}
 } // namespace
 
 void SemanticsVisitor::checkStmt(Stmt* stmt, SemanticsContext const& context)
@@ -115,7 +126,8 @@ void SemanticsStmtVisitor::visitBlockStmt(BlockStmt* stmt)
             }
         }
     }
-    checkStmt(stmt->body);
+    WithOuterStmt subContext(this, stmt);
+    subContext.checkStmt(stmt->body);
 }
 
 void SemanticsStmtVisitor::visitSeqStmt(SeqStmt* stmt)
@@ -431,6 +443,15 @@ void SemanticsStmtVisitor::visitCaseStmt(CaseStmt* stmt)
         return;
     }
 
+    // A `case` is only meaningful when it sits directly in the body of the
+    // `switch` it belongs to: one nested inside another statement is invisible
+    // to `validateCaseStmts` and to lowering, so it must be rejected here.
+    if (!isDirectlyInSwitchBody(getOuterStmts(), switchStmt))
+    {
+        getSink()->diagnose(Diagnostics::CaseNotDirectlyInSwitchBody{.stmt = stmt});
+        return;
+    }
+
     // Check that the type for the `case` is consistent with the type for the `switch`.
     auto expr = CheckExpr(stmt->expr);
     expr = coerce(CoercionSite::Argument, switchStmt->condition->type, expr, getSink());
@@ -533,6 +554,12 @@ void SemanticsStmtVisitor::visitDefaultStmt(DefaultStmt* stmt)
     if (!switchStmt)
     {
         getSink()->diagnose(Diagnostics::DefaultOutsideSwitch{.stmt = stmt});
+    }
+    else if (!isDirectlyInSwitchBody(getOuterStmts(), switchStmt))
+    {
+        // Like a `case`, a `default` nested inside another statement is not
+        // part of the `switch` and must be rejected.
+        getSink()->diagnose(Diagnostics::CaseNotDirectlyInSwitchBody{.stmt = stmt});
     }
     else
     {

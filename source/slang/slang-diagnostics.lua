@@ -3381,6 +3381,13 @@ err(
     span { loc = "expr:Expr", message = "'switch' condition must be of an integer or enum type, but is of type '~type:Type'" }
 )
 
+err(
+    "case-not-directly-in-switch-body",
+    30608,
+    "'case'/'default' statement must be directly in the switch body",
+    span { loc = "stmt:Stmt", message = "this 'case'/'default' statement is nested inside another statement" }
+)
+
 -- 310xx: link time specialization
 -- (definitions moved to slang-diagnostics-semantic-checking-7.lua)
 
